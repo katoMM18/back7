@@ -1,5 +1,9 @@
 const { Router } = require("express");
 const Director = require("./directorModel");
+const Film = require("../films/filmModel");
+const { directorSchema } = require("../validations/directorValidation");
+const validateRequest = require("../middlewares/validateRequest");
+
 const directorRouter = new Router();
 
 directorRouter.get("/", async (req, res) => {
@@ -29,10 +33,9 @@ directorRouter.get("/:id", async (req, res) => {
   }
 });
 
-directorRouter.post("/", async (req, res) => {
+directorRouter.post("/", validateRequest(directorSchema), async (req, res) => {
   try {
-    const { name, nationality, birthYear } = req.body;
-    const director = await Director.create({ name, nationality, birthYear });
+    const director = await Director.create(req.body);
     res.status(201).json({ success: true, data: director });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -65,15 +68,21 @@ directorRouter.put("/:id", async (req, res) => {
 
 directorRouter.delete("/:id", async (req, res) => {
   try {
-    const director = await Director.findByIdAndDelete(req.params.id);
+    const director = await Director.findById(req.params.id);
     if (!director) {
       return res
         .status(404)
         .json({ success: false, message: "Director not found" });
     }
+
+    await Promise.all([
+      Director.findByIdAndDelete(req.params.id),
+      Film.deleteMany({ director: req.params.id }),
+    ]);
+
     res.status(200).json({
       success: true,
-      message: "Director deleted successfully",
+      message: "Director and their films deleted successfully",
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

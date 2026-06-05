@@ -1,15 +1,47 @@
 const express = require("express");
 const Film = require("./filmModel");
 const Director = require("../directors/directorModel");
+const { filmSchema } = require("../validations/filmValidation");
+const validateRequest = require("../middlewares/validateRequest");
+const validateDirectorHeader = require("../middlewares/validateDirectorHeader");
 
 const filmRouter = express.Router();
 
+const buildFilmFilters = (query) => {
+  const filters = {};
+
+  if (query.genre) {
+    filters.genre = query.genre;
+  }
+
+  if (query.year) {
+    const year = Number(query.year);
+    if (!Number.isNaN(year)) {
+      filters.releaseYear = year;
+    }
+  }
+
+  return filters;
+};
+
 filmRouter.get("/", async (req, res) => {
   try {
-    const films = await Film.find().populate("director");
+    const { page = 1, limit = 10, genre, year } = req.query;
+    const filters = buildFilmFilters({ genre, year });
+
+    const skip = (Number(page) - 1) * Number(limit);
+
+    const [films, total] = await Promise.all([
+      Film.find(filters).populate("director").skip(skip).limit(Number(limit)),
+      Film.countDocuments(filters),
+    ]);
+
     res.status(200).json({
       success: true,
       count: films.length,
+      total,
+      page: Number(page),
+      totalPages: Math.ceil(total / Number(limit)),
       data: films,
     });
   } catch (error) {
@@ -30,45 +62,39 @@ filmRouter.get("/:id", async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 });
+filmRouter.post(
+  "/",
+  validateDirectorHeader,
+  validateRequest(filmSchema),
+  async (req, res) => {
+    try {
+      const directorId = req.headers["director-id"];
 
-filmRouter.post("/", async (req, res) => {
-  try {
-    const directorId = req.headers["director-id"];
+      const director = await Director.findById(directorId);
+      if (!director) {
+        return res.status(404).json({
+          success: false,
+          message: "Director not found with the provided id",
+        });
+      }
 
-    if (!directorId) {
-      return res.status(400).json({
-        success: false,
-        message: "Director id is required",
+      const film = await Film.create({
+        ...req.body,
+        director: directorId,
       });
-    }
 
-    const director = await Director.findById(directorId);
-    if (!director) {
-      return res.status(404).json({
-        success: false,
-        message: "Director not found with the provided id",
+      await Director.findByIdAndUpdate(directorId, {
+        $push: { films: film._id },
       });
+
+      const populatedFilm = await Film.findById(film._id).populate("director");
+
+      res.status(201).json({ success: true, data: populatedFilm });
+    } catch (error) {
+      res.status(400).json({ success: false, message: error.message });
     }
-
-    const { title, genre, releaseYear, rating } = req.body;
-    const film = await Film.create({
-      title,
-      genre,
-      releaseYear,
-      rating,
-      director: directorId,
-    });
-
-    director.films.push(film._id);
-    await director.save();
-
-    const populatedFilm = await Film.findById(film._id).populate("director");
-
-    res.status(201).json({ success: true, data: populatedFilm });
-  } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
-  }
-});
+  },
+);
 
 filmRouter.put("/:id", async (req, res) => {
   try {
