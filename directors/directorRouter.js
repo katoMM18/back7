@@ -1,0 +1,83 @@
+const { Router } = require("express");
+const Director = require("./directorModel");
+const directorRouter = new Router();
+
+directorRouter.get("/", async (req, res) => {
+  try {
+    const directors = await Director.find().populate("films");
+    res.status(200).json({
+      success: true,
+      count: directors.length,
+      data: directors,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+directorRouter.get("/:id", async (req, res) => {
+  try {
+    const director = await Director.findById(req.params.id).populate("films");
+    if (!director) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Director not found" });
+    }
+    res.status(200).json({ success: true, data: director });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+directorRouter.post("/", async (req, res) => {
+  try {
+    const { name, nationality, birthYear } = req.body;
+    const director = await Director.create({ name, nationality, birthYear });
+    res.status(201).json({ success: true, data: director });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+directorRouter.put("/:id", async (req, res) => {
+  try {
+    const allowed = ["name", "nationality", "birthYear"];
+    const updateData = {};
+    allowed.forEach((field) => {
+      if (req.body[field] !== undefined) updateData[field] = req.body[field];
+    });
+
+    const director = await Director.findByIdAndUpdate(req.params.id, updateData, {
+      new: true,
+      runValidators: true,
+    }).populate("films");
+
+    if (!director) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Director not found" });
+    }
+    res.status(200).json({ success: true, data: director });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+directorRouter.delete("/:id", async (req, res) => {
+  try {
+    const director = await Director.findByIdAndDelete(req.params.id);
+    if (!director) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Director not found" });
+    }
+    res.status(200).json({
+      success: true,
+      message: "Director deleted successfully",
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+module.exports = directorRouter;
